@@ -2,6 +2,7 @@
 //   npx tsx scripts/backtest.ts projections   # this season's completed weeks
 //   npx tsx scripts/backtest.ts matchup       # DvP tiebreaker over a past season
 //   npx tsx scripts/backtest.ts faab          # FAAB ranges replayed week by week
+//   npx tsx scripts/backtest.ts vegas         # does a Vegas implied total explain projection error?
 // (no arg = all three)
 
 import { prisma } from "@/lib/db";
@@ -10,7 +11,7 @@ import { fetchAllSources } from "@/lib/ingest/projections";
 import { blendProjections } from "@/lib/projections/consensus";
 import { computeDefenseVsPosition, closeCallLean, type WeeklyPoints } from "@/lib/features/opponent";
 import { claimSamples, faabRange, faabTier, inSeasonalWindow } from "@/lib/features/faab";
-import { mae, pairwiseAccuracy, wouldWin } from "@/lib/backtest";
+import { mae, pairwiseAccuracy, wouldWin, slopeThroughOrigin } from "@/lib/backtest";
 import type { ProjectionRow } from "@/lib/types";
 
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
@@ -59,6 +60,9 @@ async function projections() {
     if (["sleeper", "espn", "cbs", "fftoday"].every((x) => storedSources.has(x))) {
       all = stored as unknown as ProjectionRow[];
       console.log(`  week ${week}: using stored pre-game snapshot`);
+    } else if (process.argv.includes("--stored-only")) {
+      console.log(`  week ${week}: skipped (no complete stored pre-game snapshot; --stored-only)`);
+      continue;
     } else {
       const f = await fetchAllSources(season, week);
       all = [...f.sleeper, ...f.espn, ...f.cbs.rows, ...f.fftoday.rows];
@@ -100,6 +104,18 @@ async function projections() {
     console.log(
       `  ${name.padEnd(24)} ${mae(pts).toFixed(2).padStart(6)}  ${pct(all.rate).padStart(16)}  ${`${pct(close.rate)} of ${close.total}`.padStart(22)}`,
     );
+  }
+  // Is a gap real or noise? Paired per-player-week |error| difference (blend minus
+  // method): negative mean = the blend is more accurate; |mean| < 2 SE = can't tell.
+  const absErr = (fn: (m: Map<string, number>) => number) => rows.map((r) => Math.abs(fn(r.bySource) - r.actual));
+  const blendErr = absErr(methods[methods.length - 1][1]);
+  console.log("  blend vs each method (paired |error| diff, negative = blend better):");
+  for (const [name, fn] of methods.slice(0, -1)) {
+    const e = absErr(fn);
+    const d = blendErr.map((x, i) => x - e[i]);
+    const mean = d.reduce((a, b) => a + b, 0) / d.length;
+    const se = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / (d.length - 1)) / Math.sqrt(d.length);
+    console.log(`    vs ${name.padEnd(22)} ${mean >= 0 ? "+" : ""}${mean.toFixed(3)} ± ${se.toFixed(3)}  ${Math.abs(mean) < 2 * se ? "(within noise)" : mean < 0 ? "(blend wins)" : "(blend loses)"}`);
   }
   if (defRows.length) {
     console.log(`  DEF (n=${defRows.length}):`);
@@ -225,10 +241,83 @@ async function faab(season = 2025) {
   }
 }
 
+
+// ---- 4. Vegas implied team total vs projection error ---------------------------
+// Do projections already price in the game environment? If a team's implied
+// total (spread + total from the sportsbooks) explains what projections miss,
+// it deserves a place in the rating; if not, it stays color. Uses only weeks
+// with BOTH a complete stored pre-game projection snapshot and stored lines.
+async function vegas() {
+  const state = await getNflState();
+  const season = Number(state.season);
+  console.log(`
+=== Vegas implied total vs projection error, ${season}`);
+  const lineWeeks = (await prisma.gameLine.findMany({ where: { season, impliedTotal: { not: null } }, select: { week: true }, distinct: ["week"] }))
+    .map((l) => l.week)
+    .filter((w) => w < state.week)
+    .sort((a, b) => a - b);
+  const teamOf = new Map((await prisma.player.findMany({ select: { sleeperId: true, nflTeam: true } })).map((p) => [p.sleeperId, p.nflTeam]));
+
+  type Row = { week: number; position: string; proj: number; actual: number; rel: number };
+  const rows: Row[] = [];
+  for (const week of lineWeeks) {
+    const stored = await prisma.projection.findMany({ where: { season, week } });
+    const sources = new Set(stored.map((r) => r.source));
+    if (!["sleeper", "espn", "cbs", "fftoday"].every((x) => sources.has(x))) {
+      console.log(`  week ${week}: skipped (no complete stored pre-game projection snapshot)`);
+      continue;
+    }
+    const lines = await prisma.gameLine.findMany({ where: { season, week, impliedTotal: { not: null } } });
+    const mean = lines.reduce((s, l) => s + l.impliedTotal!, 0) / lines.length;
+    const implied = new Map(lines.map((l) => [l.team, l.impliedTotal!]));
+    const consensus = blendProjections(stored as unknown as ProjectionRow[]);
+    const actuals = await actualsFor(season, week, POSITIONS);
+    let used = 0;
+    for (const [id, a] of actuals) {
+      const c = consensus.get(id);
+      const team = teamOf.get(id);
+      const imp = team ? implied.get(team) : undefined;
+      if (!c || imp == null || c.points < 5) continue;
+      rows.push({ week, position: a.position, proj: c.points, actual: a.actual, rel: imp / mean - 1 });
+      used++;
+    }
+    console.log(`  week ${week}: ${used} player-weeks (league mean implied total ${mean.toFixed(1)})`);
+  }
+  if (rows.length < 50) return console.log("  not enough data yet");
+
+  // Error = actual - projection. If the environment matters beyond the projection,
+  // error rises with proj * (implied/mean - 1).
+  const fit = (rs: Row[]) => slopeThroughOrigin(rs.map((r) => r.proj * r.rel), rs.map((r) => r.actual - r.proj));
+  const show = (label: string, rs: Row[]) => {
+    const f = fit(rs);
+    const verdict = Math.abs(f.beta) < 2 * f.se ? "within noise" : f.beta > 0 ? "real: lines add info" : "real, reversed";
+    console.log(`  ${label.padEnd(8)} n=${String(f.n).padStart(4)}  beta ${f.beta >= 0 ? "+" : ""}${f.beta.toFixed(3)} ± ${f.se.toFixed(3)}  (${verdict})`);
+  };
+  console.log("  slope of (actual - proj) on proj x (team implied total / league mean - 1):");
+  show("all", rows);
+  for (const p of POSITIONS) show(p, rows.filter((r) => r.position === p));
+
+  // Out of sample: fit on the other weeks, adjust this week's projections, compare MAE.
+  const weeks = [...new Set(rows.map((r) => r.week))];
+  if (weeks.length >= 2) {
+    const base: { proj: number; actual: number }[] = [];
+    const adj: { proj: number; actual: number }[] = [];
+    for (const w of weeks) {
+      const beta = fit(rows.filter((r) => r.week !== w)).beta;
+      for (const r of rows.filter((r) => r.week === w)) {
+        base.push({ proj: r.proj, actual: r.actual });
+        adj.push({ proj: r.proj * (1 + beta * r.rel), actual: r.actual });
+      }
+    }
+    console.log(`  leave-one-week-out MAE: projection ${mae(base).toFixed(3)} -> adjusted by Vegas ${mae(adj).toFixed(3)}`);
+  }
+}
+
 async function main() {
   const which = process.argv[2];
   if (!which || which === "projections") await projections();
   if (!which || which === "matchup") await matchup();
   if (!which || which === "faab") await faab();
+  if (!which || which === "vegas") await vegas();
 }
 main().finally(() => prisma.$disconnect());

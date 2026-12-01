@@ -1,5 +1,34 @@
 # Dev log
 
+## 2026-11-16 — backtest re-run (no reweighting), Vegas test inconclusive, playoff-week waivers/drops
+
+**Projections backtest, wk 1-9 (2026).** Blend MAE 5.08 vs best single source CBS 5.14 — the earlier
+"CBS alone 4.58" was NOT real. Only weeks 3-5 have stored pre-game snapshots; restricting to those
+(`backtest.ts projections --stored-only`, n=680): blend 5.33, CBS 5.46, FFToday 5.48, Sleeper 5.32,
+and the paired test says the blend beats CBS by 0.12 ± 0.05 and FFToday by 0.15 ± 0.05; vs
+Sleeper/ESPN/old 2-source it is within noise. **Decision: no reweighting.** The old CBS edge came
+from re-fetched past-week pages that may include post-kickoff updates. Backtest now prints a paired
+"blend vs each method" noise check.
+
+**Vegas (`backtest.ts vegas`) — INCONCLUSIVE.** Slope of (actual − proj) on proj × (implied/mean − 1):
++0.42 ± 0.16 overall (RB +0.88 ± 0.26, others within noise), leave-one-week-out MAE 5.368 → 5.307,
+but n=252 and effectively ONE clean week: GameLine rows for wk 4/5 were refreshed after kickoff
+(2/32 and 10/30 still have a total — books drop finished games), and wk 6+ has no complete stored
+projection snapshot. Don't act on it. **Blocker for both backtests = pre-game snapshots get
+overwritten.** Fix idea (not built): never overwrite a game's line once it has kicked off, and keep
+an append-only projection snapshot per week (or run the refresh before Thursday's kickoff weekly).
+
+**Playoff-week awareness** (`lib/features/playoff-window.ts`). Premise check: all NFL byes fall in
+weeks 5-14 and both H2H leagues start playoffs in wk 15 (6 teams → weeks 15-17), so NO player has a
+bye inside the playoff window; byes only matter for the stretch run. So waiver targets and
+get_lineup_advice (starters + bench) now carry `playoffPtsPerWeek` (Sleeper's future-week
+projection averaged over the weeks that have one; missing = "unknown", never 0) and `byeWeek` /
+`byeStillAhead`. `get_waiver_targets` has `focus: "playoffs"` to rank by it; league page waiver table
+has a Playoffs column. Prompt rule: a drop needs BOTH low market value AND low playoff pts/week;
+mention a bye only for pre-playoff weeks; future-week numbers are single-source. Live check wk 10:
+Watson 15.3/wk, Cam Ward 15.2, Hampton (bench) 8.2. Found+fixed: QB2s with no future projection
+were showing 0. 114 tests. Not covered by an agent eval case (needs the API key).
+
 ## 2026-11-13 — playoff-aware advice; eval `--runs N`
 
 **Playoff picture** (`lib/features/playoffs.ts`, agent tool `get_playoff_picture`). For H2H leagues:

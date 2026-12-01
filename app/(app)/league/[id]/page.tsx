@@ -325,6 +325,7 @@ export default async function LeaguePage({ params }: { params: Promise<{ id: str
                 <th className="py-1 pr-2">Player</th>
                 <th className="py-1 pr-2">Pos</th>
                 <th className="py-1 pr-2 text-right">Proj</th>
+                <th className="py-1 pr-2 text-right" title="Sleeper's projection averaged over the fantasy-playoff weeks">Playoffs</th>
                 <th className="py-1 pr-2 text-right">Value</th>
                 <th className="py-1 pr-2 text-right">Trend</th>
                 <th className="py-1 pr-2 text-right">FAAB range</th>
@@ -341,6 +342,9 @@ export default async function LeaguePage({ params }: { params: Promise<{ id: str
                   </td>
                   <td className="py-1 pr-2 text-muted">{t.position}</td>
                   <td className="py-1 pr-2 text-right">{t.proj}</td>
+                  <td className="py-1 pr-2 text-right text-muted" title={t.outlook.playoff ? `Weeks ${t.outlook.playoff.weeks.join("-")}` : undefined}>
+                    {t.outlook.playoff?.perWeek ?? "—"}
+                  </td>
                   <td className="py-1 pr-2 text-right text-muted">
                     {t.value ? (t.valueEstimated ? `~${t.value}` : t.value) : "—"}
                   </td>

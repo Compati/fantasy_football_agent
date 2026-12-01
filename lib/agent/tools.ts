@@ -22,6 +22,7 @@ import { getMatchup } from "@/lib/features/matchup";
 import { getSurvival } from "@/lib/features/survival";
 import { getPlayoffPicture } from "@/lib/features/playoffs";
 import { ensureProjectionsFresh, ProjectionsUnavailableError } from "@/lib/ingest/projections";
+import { loadWindowData, type PlayerWindowOutlook } from "@/lib/features/playoff-window";
 import { rosterOutlook } from "@/lib/features/roster";
 import { newsForPlayers } from "@/lib/features/news";
 import { anonymize, buildAliases, demoAnonEnabled } from "@/lib/agent/anonymize";
@@ -156,12 +157,30 @@ const lineupEntry = (p: LineupPlayer) => ({
   ...(p.matchup?.opponent ? { opp: p.matchup.opponent, matchup: p.matchup.label } : {}),
 });
 
+// Playoff-window fields shared by lineup and waiver entries: projected points per
+// playoff week and the bye. (Byes all fall in weeks 5-14 and playoffs start in 15,
+// so a bye only ever matters for the stretch run, never inside the playoff weeks.)
+const outlookFields = (o: PlayerWindowOutlook) => ({
+  ...(o.playoff
+    ? {
+        playoffPtsPerWeek:
+          o.playoff.perWeek ?? "unknown (Sleeper has no future-week projection for him — not the same as zero)",
+        playoffWeeks: o.playoff.weeks.join("-"),
+        ...(o.playoff.perWeek != null && o.playoff.projectedWeeks < o.playoff.weeks.length
+          ? { playoffWeeksProjected: o.playoff.projectedWeeks }
+          : {}),
+      }
+    : {}),
+  ...(o.bye ? { byeWeek: o.bye.week, byeStillAhead: o.bye.upcoming } : {}),
+});
+
 const waiverEntry = (t: WaiverTarget) => ({
   name: t.name,
   pos: t.position,
   team: t.nflTeam,
   proj: r1(t.proj),
   marketValue: t.value,
+  ...outlookFields(t.outlook),
   ...(t.injuryStatus ? { injury: t.injuryStatus } : {}),
   ...(t.faab
     ? {
@@ -233,14 +252,20 @@ export const TOOLS: AgentTool[] = [
       const bench = ss.players.filter((p) => !starters.has(p.sleeperId));
       // Rest-of-season market value on the bench, so drops can be chosen by worth.
       const values = await leagueValues(team.league, bench.map((p) => p.sleeperId));
+      const [wd, teamRows] = await Promise.all([
+        loadWindowData(team.league, ss.week),
+        prisma.player.findMany({ where: { sleeperId: { in: ss.players.map((p) => p.sleeperId) } }, select: { sleeperId: true, nflTeam: true } }),
+      ]);
+      const nflTeamOf = new Map(teamRows.map((r) => [r.sleeperId, r.nflTeam]));
+      const outlook = (p: LineupPlayer) => outlookFields(wd.outlookFor(p.sleeperId, nflTeamOf.get(p.sleeperId) ?? null, p.proj));
       return {
         league: team.league.name,
         week: ss.week,
         optimalProjected: r1(ss.optimalTotal),
         currentProjected: r1(ss.currentTotal),
         pointsLeftOnBench: r1(ss.delta),
-        optimalLineup: ss.lineup.map((a) => ({ slot: a.slot, ...(a.player ? lineupEntry(a.player) : { name: null }) })),
-        bench: bench.map((p) => ({ ...lineupEntry(p), marketValue: values.get(p.sleeperId) ?? UNKNOWN_VALUE })),
+        optimalLineup: ss.lineup.map((a) => ({ slot: a.slot, ...(a.player ? { ...lineupEntry(a.player), ...outlook(a.player) } : { name: null }) })),
+        bench: bench.map((p) => ({ ...lineupEntry(p), ...outlook(p), marketValue: values.get(p.sleeperId) ?? UNKNOWN_VALUE })),
         // Named for the action: "shouldStart/shouldSit" got misread as "already started/benched".
         moveIntoLineup: ss.start.map((p) => p.name), // currently benched, should start
         moveToBench: ss.sit.map((p) => p.name), // currently starting, should sit
@@ -317,6 +342,12 @@ export const TOOLS: AgentTool[] = [
           league: LEAGUE_PARAM,
           position: { type: "string", enum: ["QB", "RB", "WR", "TE", "K", "DEF"], description: "Optional position filter" },
           limit: { type: "integer", description: "How many targets (default 8, max 25)" },
+          focus: {
+            type: "string",
+            enum: ["now", "playoffs"],
+            description:
+              "Rank by this week's projection (now, the default) or by projected points per fantasy-playoff week (playoffs — use when the manager is looking ahead to the playoffs or is already locked in).",
+          },
         },
         required: ["league"],
       },
@@ -327,6 +358,7 @@ export const TOOLS: AgentTool[] = [
       const wv = await waiverTargets(team.id, {
         position: typeof input.position === "string" ? input.position : undefined,
         limit,
+        focus: input.focus === "playoffs" ? "playoffs" : "now",
       });
       return {
         league: team.league.name,

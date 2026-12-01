@@ -195,7 +195,7 @@ export function seasonEndWeek(playoffWeekStart: number | undefined, playoffTeams
 // in-process for a few hours (the ROS view needs up to ~15 weeks).
 const PROJ_TTL_MS = 6 * 60 * 60 * 1000;
 const projCache = new Map<string, { at: number; rows: Promise<Map<string, number>> }>();
-function cachedProjections(season: number, week: number, ppr: number): Promise<Map<string, number>> {
+export function cachedProjections(season: number, week: number, ppr: number): Promise<Map<string, number>> {
   const key = `${season}|${week}|${ppr}`;
   const hit = projCache.get(key);
   if (hit && Date.now() - hit.at < PROJ_TTL_MS) return hit.rows;

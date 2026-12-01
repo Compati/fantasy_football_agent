@@ -13,6 +13,7 @@ import { ensureProjectionsFresh } from "@/lib/ingest/projections";
 import { optimizeLineup } from "@/lib/features/startsit";
 import { starterSlots } from "@/lib/ingest/sleeper-transform";
 import { isEligible } from "@/lib/features/eligibility";
+import { loadWindowData, type PlayerWindowOutlook } from "@/lib/features/playoff-window";
 
 const STARTABLE = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
 
@@ -69,11 +70,13 @@ export interface WaiverTarget {
   trend30: number;
   injuryStatus: string | null;
   faab: FaabAdvice | null; // null = league has no FAAB
+  outlook: PlayerWindowOutlook; // projected points in the playoff weeks + bye (lib/features/playoff-window)
 }
 
 export async function waiverTargets(
   teamId: string,
-  opts: { week?: number; position?: string; limit?: number } = {},
+  // focus "playoffs" ranks by projected points per playoff week instead of this week.
+  opts: { week?: number; position?: string; limit?: number; focus?: "now" | "playoffs" } = {},
 ): Promise<{ week: number; remainingBudget: number | null; targets: WaiverTarget[] }> {
   const team = await prisma.team.findUniqueOrThrow({
     where: { id: teamId },
@@ -158,6 +161,9 @@ export async function waiverTargets(
     return { ...range, need, hot, bid: bidForNeed(range, need, hot) };
   };
 
+  const wd = await loadWindowData(league, week);
+  const byPlayoffs = opts.focus === "playoffs" && wd.window.playoffWeeks.length > 0;
+
   const targets: WaiverTarget[] = players
     .filter((p) => STARTABLE.has(p.position))
     .filter((p) => !opts.position || p.position === opts.position)
@@ -180,9 +186,14 @@ export async function waiverTargets(
         trend30,
         injuryStatus: p.injuryStatus,
         faab: faabAdvice(p.sleeperId, p.position, proj, v?.value ?? 0),
+        outlook: wd.outlookFor(p.sleeperId, p.nflTeam, proj),
       };
     })
-    .sort((a, b) => b.proj - a.proj || b.value - a.value)
+    .sort((a, b) =>
+      byPlayoffs
+        ? (b.outlook.playoff?.perWeek ?? 0) - (a.outlook.playoff?.perWeek ?? 0) || b.proj - a.proj
+        : b.proj - a.proj || b.value - a.value,
+    )
     .slice(0, opts.limit ?? 30);
 
   return { week, remainingBudget, targets };

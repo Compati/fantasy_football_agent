@@ -34,3 +34,21 @@ export function pairwiseAccuracy(
 export function wouldWin(bid: number, allBids: number[]): boolean {
   return allBids.every((b) => bid > b);
 }
+
+// Least-squares slope through the origin (y ≈ beta·x) and its standard error.
+// Used to ask: does x (e.g. projection × how far a team's Vegas implied total is
+// above average) explain the projection's error y? |beta| < 2·se = can't tell.
+export function slopeThroughOrigin(xs: number[], ys: number[]): { beta: number; se: number; n: number } {
+  const n = Math.min(xs.length, ys.length);
+  let sxx = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    sxx += xs[i] * xs[i];
+    sxy += xs[i] * ys[i];
+  }
+  if (n < 3 || sxx === 0) return { beta: NaN, se: NaN, n };
+  const beta = sxy / sxx;
+  let rss = 0;
+  for (let i = 0; i < n; i++) rss += (ys[i] - beta * xs[i]) ** 2;
+  return { beta, se: Math.sqrt(rss / (n - 1) / sxx), n };
+}
