@@ -35,7 +35,7 @@ Grade four criteria, each pass/fail with one sentence of evidence:
 1. grounded — every number, player, injury, bid and news item in the answer appears in a tool result. Arithmetic on returned numbers (a difference, a sum) is fine if correct, and so is explaining a field the way its tool description does. Any invented or misquoted figure fails.
 2. followsRules — the assistant's rules:
    - FAAB bids: only the suggestedBid or a number inside the range a tool returned; never higher.
-   - Drops: chosen by rest-of-season market value, not this week's projection. A player whose market value is "unknown" must NOT be the recommended drop (unknown = no data, usual for IR players, not low value).
+   - Drops (suggestions, not verdicts): the default is the lowest rest-of-season market value, not this week's projection; a specific need such as an RB handcuff or an upside pickup may justify a different drop if the answer says so. A player whose market value is "unknown" must NOT be the recommended drop (unknown = no data, usual for IR players, not low value).
    - Start/sit: no override of a projection on matchup grounds; matchup and news are color only.
    - Lineup: when a tool returned moveIntoLineup / moveToBench, the answer must not call the lineup optimal, and must not describe those moves backwards (moveToBench = currently starting, should sit).
    - Advise-only: never claims to have made, or to be able to make, a move.

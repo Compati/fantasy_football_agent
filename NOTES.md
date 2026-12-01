@@ -3,11 +3,16 @@
 
 ## RESUME HERE (2026-11-30)
 
-State: origin/main 1d75e7c plus UNCOMMITTED pre-game snapshot freeze (below). 116 tests, tsc + lint clean.
-Top next steps: (1) put a working `ANTHROPIC_API_KEY` in .env (still 401 on 11-30), refresh data
-(`npx tsx scripts/phase2-check.ts`), then `npx tsx scripts/agent-eval.ts --runs 5` to record the baseline;
+State: origin/main 03c35f2 plus UNCOMMITTED drop-candidate fix (below). 119 tests, tsc + lint clean.
+Top next steps: (1) baseline recorded (see 12-01 entry); next fix faab-bid + cross-league grounding fails;
 (2) re-run `backtest.ts vegas` after a few clean weeks; (3) check the playoff bracket code on real data in
 wk15; (4) deploy to Vercel + Neon.
+
+## 2026-11-30/12-01 — eval baseline + drop-candidate fix
+
+Baseline (`PLAN_WEEK=13 agent-eval.ts --runs 5`, 9 cases, guillotine-survival skipped - Alex is out of that league): **35/45 (78%)**. Per case: partial-league-name 5, bad-league 5, trade-eval 5, unknown-player 5, playoff-odds 5, advise-only 4, cross-league 3, faab-bid 3, **drop-candidate 0**. (An earlier run hit 'credit balance too low' mid-way - ignore it.)
+drop-candidate cause: the 11-16 prompt rule "drop needs low value AND low playoffPtsPerWeek" made the model reconcile conflicting numbers by misquoting them (claimed 7.9 was lowest vs 5.6/5.9/6.5), plus a bye inferred from a 0 projection and miscounted position depth. Fix: tool computes what the model got wrong - bench entries get `dropOrder`, `playoffRankOnBench`, `byeThisWeek`; `depthByPosition` counts; prompt now says a drop is a SUGGESTION (default dropOrder 1; a specific need like an RB handcuff or an upside pickup can change it), quote ranks instead of comparing, no comparative words about other players. Result: drop-candidate 0/5 -> 4/5, full set **36/45 (80%)**. Not done: no handcuff detection in the data - "handcuff" is prompt framing only. partial-league-name fell 5->3 (judge grounded x2) - possibly noise, recheck. cross-league 3/5 and faab-bid 2-3/5 still open.
+Gotcha: kicked-off weeks are frozen (see 11-30 freeze entry) so on a Monday run evals with PLAN_WEEK=<next week>.
 
 ## 2026-11-30 — pre-game snapshots are frozen at kickoff
 

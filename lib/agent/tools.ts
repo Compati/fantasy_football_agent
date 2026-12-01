@@ -149,6 +149,39 @@ async function leagueValues(
 // recommended dropping an IR star for exactly that reason).
 const UNKNOWN_VALUE = "unknown (no market data — typical for IR players; not the same as low value)";
 
+// Adds what the model kept getting wrong when comparing bench players by hand:
+// dropOrder (1 = lowest numeric marketValue; unknown values get none) and an
+// explicit byeThisWeek, so a 0 projection is never read as a bye.
+export function benchEntries<T extends { marketValue: number | string; byeWeek?: number; playoffPtsPerWeek?: number | string }>(
+  entries: T[],
+  week: number,
+) {
+  // 1 = highest projected playoff points per week among bench players that have one.
+  const byPlayoff = entries
+    .filter((e) => typeof e.playoffPtsPerWeek === "number")
+    .sort((a, b) => (b.playoffPtsPerWeek as number) - (a.playoffPtsPerWeek as number));
+  const ofN = byPlayoff.length;
+  const ranked = entries
+    .filter((e) => typeof e.marketValue === "number")
+    .sort((a, b) => (a.marketValue as number) - (b.marketValue as number));
+  return entries.map((e) => ({
+    ...e,
+    ...(typeof e.marketValue === "number" ? { dropOrder: ranked.indexOf(e) + 1 } : {}),
+    ...(typeof e.playoffPtsPerWeek === "number"
+      ? { playoffRankOnBench: `${byPlayoff.indexOf(e) + 1} of ${ofN} (1 = most playoff points)` }
+      : {}),
+    byeThisWeek: e.byeWeek === week,
+  }));
+}
+
+// Rostered vs benched head-count per position, so "surplus at WR" is a returned number.
+export function depthByPosition(all: { position: string }[], bench: { position: string }[]) {
+  const out: Record<string, { rostered: number; onBench: number }> = {};
+  for (const p of all) (out[p.position] ??= { rostered: 0, onBench: 0 }).rostered++;
+  for (const p of bench) (out[p.position] ??= { rostered: 0, onBench: 0 }).onBench++;
+  return out;
+}
+
 const lineupEntry = (p: LineupPlayer) => ({
   name: p.name,
   pos: p.position,
@@ -265,7 +298,12 @@ export const TOOLS: AgentTool[] = [
         currentProjected: r1(ss.currentTotal),
         pointsLeftOnBench: r1(ss.delta),
         optimalLineup: ss.lineup.map((a) => ({ slot: a.slot, ...(a.player ? { ...lineupEntry(a.player), ...outlook(a.player) } : { name: null }) })),
-        bench: bench.map((p) => ({ ...lineupEntry(p), ...outlook(p), marketValue: values.get(p.sleeperId) ?? UNKNOWN_VALUE })),
+        bench: benchEntries(
+          bench.map((p) => ({ ...lineupEntry(p), ...outlook(p), marketValue: values.get(p.sleeperId) ?? UNKNOWN_VALUE })),
+          ss.week,
+        ),
+        // Counted here because the model miscounts ("5 bench WRs" when there were 4).
+        depthByPosition: depthByPosition(ss.players, bench),
         // Named for the action: "shouldStart/shouldSit" got misread as "already started/benched".
         moveIntoLineup: ss.start.map((p) => p.name), // currently benched, should start
         moveToBench: ss.sit.map((p) => p.name), // currently starting, should sit

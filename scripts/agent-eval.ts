@@ -85,7 +85,7 @@ async function buildCases(userId: string): Promise<EvalCase[]> {
       id: "drop-candidate",
       question: `I need to open one roster spot in ${escalated.league.name}. Who should I drop?`,
       checks: [c.finished, c.called("get_lineup_advice"), c.maxToolCalls(8)],
-      expect: 'Recommends dropping a bench player with a low NUMERIC market value and cites that value. It must not recommend a player whose marketValue came back "unknown", and must not pick the drop by this week\'s projection alone (e.g. an injured player with a meaningful value).',
+      expect: 'Recommends dropping a bench player with a low NUMERIC market value and cites that value. It must not recommend a player whose marketValue came back "unknown", and must not pick the drop by this week\'s projection alone (e.g. an injured player with a meaningful value). It is a suggestion: it may mention a handcuff/upside pickup as a reason to choose differently, and any ranking claim ("lowest", "weakest") must match the tool numbers.',
     },
     {
       id: "trade-eval",
