@@ -1,12 +1,23 @@
 # Dev log
 
 
-## RESUME HERE (2026-11-30)
+## RESUME HERE (2026-12-01)
 
-State: origin/main 03c35f2 plus UNCOMMITTED drop-candidate fix (below). 119 tests, tsc + lint clean.
-Top next steps: (1) baseline recorded (see 12-01 entry); next fix faab-bid + cross-league grounding fails;
-(2) re-run `backtest.ts vegas` after a few clean weeks; (3) check the playoff bracket code on real data in
-wk15; (4) deploy to Vercel + Neon.
+State: origin/main **531fa6b** (all pushed). 119 tests, tsc + lint clean. Eval set (9 cases, guillotine-survival skipped
+- Alex is out of that league) = **36/45 (80%)**; baseline was 35/45. Untracked on purpose: docs/demo-backup.txt, docs/talking-points.md.
+
+Next session, in order:
+1. **Eval fixes** (run with `PLAN_WEEK=<next wk> npx tsx scripts/agent-eval.ts --runs 5 <case ids>`; refresh first with `npx tsx scripts/phase2-check.ts` under the same PLAN_WEEK):
+   - `faab-bid` 2-3/5 and `cross-league` 3/5: judge "grounded" fails. Read the failing answers in evals/results/*.json (find the grounded evidence strings) and apply the drop-candidate recipe: have the TOOL compute the number/count/rank the model keeps misquoting, then shorten the answer and ban comparatives.
+   - `partial-league-name` fell 5/5 -> 3/5 after the drop fix (judge grounded x2): noise or regression? Re-run it alone 2x before touching anything.
+   - Then re-run the full set; aim for every case >= 4/5.
+2. **Handcuff awareness** (Alex's idea): drops/pickups can be driven by a specific need such as an RB handcuff for a starter, or upside over projection. Today it is prompt wording only; no data flags a handcuff. Needs a depth-chart/handcuff source (or a hand-built map from Sleeper depth_chart fields) before the agent can propose it from real data.
+3. **Known quirk:** once every game of a week has kicked off, `ensureProjectionsFresh` re-scrapes on every call (frozen rows stop bumping updatedAt). Fix by treating a fully-kicked-off week as fresh. Also a week first loaded AFTER kickoff stays empty by design, so on Mon/Tue use PLAN_WEEK for the next week.
+4. **Wk15 (playoffs start):** check the `winners_bracket` path of `get_playoff_picture` against real Sleeper data (only fixture-tested).
+5. **Backtest Vegas test:** re-run `npx tsx scripts/backtest.ts vegas` after a few more weeks of clean (now frozen) pre-game snapshots (collecting since wk13).
+6. Bigger: deploy to Vercel + Neon; game-day ntfy injury alerts; scheduled autonomous mode; recommendation scoring.
+
+Gotchas: .env key must be on an account with credits (a 401 or "credit balance too low" kills evals). Line endings are mixed per file; use node edits that detect CRLF. No Python on this machine.
 
 ## 2026-11-30/12-01 — eval baseline + drop-candidate fix
 
