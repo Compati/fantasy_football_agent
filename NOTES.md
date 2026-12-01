@@ -1,5 +1,26 @@
 # Dev log
 
+
+## RESUME HERE (2026-11-30)
+
+State: origin/main 1d75e7c plus UNCOMMITTED pre-game snapshot freeze (below). 116 tests, tsc + lint clean.
+Top next steps: (1) put a working `ANTHROPIC_API_KEY` in .env (still 401 on 11-30), refresh data
+(`npx tsx scripts/phase2-check.ts`), then `npx tsx scripts/agent-eval.ts --runs 5` to record the baseline;
+(2) re-run `backtest.ts vegas` after a few clean weeks; (3) check the playoff bracket code on real data in
+wk15; (4) deploy to Vercel + Neon.
+
+## 2026-11-30 — pre-game snapshots are frozen at kickoff
+
+`lib/ingest/freeze.ts`: once a team's game has kicked off (GameLine.commenceTime <= now), its stored
+GameLine and Projection rows are neither overwritten nor added to. `refreshGameLines` keeps kicked-off
+teams' rows; `refreshProjections` skips those players (DEF ids = team abbrevs). Verified live on wk10
+(`scripts/freeze-check.ts`, PLAN_WEEK=10): 1,936 frozen projection rows + 28 lines identical (values and
+updatedAt) after a full refresh. Side effects to remember: a week first loaded AFTER its games started
+stays empty/partial (intended - post-kickoff numbers are contaminated), and once every game of a week has
+kicked off the newest updatedAt stops advancing, so `ensureProjectionsFresh` sees the week as stale and
+re-scrapes on each call until Sleeper advances the week. Weeks before wk3 (and 7-9, 11) have no snapshots.
+
+
 ## 2026-11-16 — backtest re-run (no reweighting), Vegas test inconclusive, playoff-week waivers/drops
 
 **Projections backtest, wk 1-9 (2026).** Blend MAE 5.08 vs best single source CBS 5.14 — the earlier

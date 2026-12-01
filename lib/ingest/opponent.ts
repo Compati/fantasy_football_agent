@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { getSchedule, getWeeklyStats } from "@/lib/sleeper";
 import { oddsApiConfigured, fetchGameLines } from "@/lib/odds";
 import { teamAbbr } from "@/lib/teams";
+import { kickedOffTeams, dropFrozen } from "@/lib/ingest/freeze";
 import { computeDefenseVsPosition, impliedTotals, DVP_POSITIONS, type WeeklyPoints } from "@/lib/features/opponent";
 
 // Re-pull when older than this (the league page calls ensureOpponentDataFresh).
@@ -55,9 +56,13 @@ export async function refreshGameLines(season: number, week: number): Promise<{ 
       { season, week, team: g.away, opponent: g.home, isHome: false, spread: line?.homeSpread != null ? -line.homeSpread : null, total: line?.total ?? null, impliedTotal: implied?.away ?? null, commenceTime },
     );
   }
+  // Games that already kicked off keep their stored (pre-game) line.
+  const existing = await prisma.gameLine.findMany({ where: { season, week }, select: { team: true, commenceTime: true } });
+  const frozen = kickedOffTeams(existing);
+  const fresh = dropFrozen(data, (r) => r.team, frozen);
   await prisma.$transaction([
-    prisma.gameLine.deleteMany({ where: { season, week } }),
-    prisma.gameLine.createMany({ data }),
+    prisma.gameLine.deleteMany({ where: { season, week, team: { notIn: [...frozen] } } }),
+    prisma.gameLine.createMany({ data: fresh }),
   ]);
   return { games: games.length, withLines };
 }

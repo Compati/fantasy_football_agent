@@ -5,6 +5,8 @@
 // would want its own scoring dimension — noted for later.
 
 import { prisma } from "@/lib/db";
+import { kickedOffTeams } from "@/lib/ingest/freeze";
+import { refreshGameLines } from "@/lib/ingest/opponent";
 import { getProjections, getNflState } from "@/lib/sleeper";
 import { getEspnProjections } from "@/lib/projections/espn";
 import { getCbsProjections } from "@/lib/projections/cbs";
@@ -32,9 +34,11 @@ async function replaceSource(
   week: number,
   rows: ProjectionRow[],
   validIds: Set<string>,
+  frozenIds: Set<string> = new Set(),
 ) {
-  const clean = rows.filter((r) => validIds.has(r.sleeperId));
-  await prisma.projection.deleteMany({ where: { source, season, week } });
+  // Players whose game already kicked off keep their stored pre-game row.
+  const clean = rows.filter((r) => validIds.has(r.sleeperId) && !frozenIds.has(r.sleeperId));
+  await prisma.projection.deleteMany({ where: { source, season, week, sleeperId: { notIn: [...frozenIds] } } });
   if (clean.length > 0) {
     await prisma.projection.createMany({
       data: clean.map((r) => ({
@@ -109,6 +113,21 @@ export async function fetchAllSources(s: number, w: number, ppr = 1): Promise<So
   };
 }
 
+// sleeperIds of players whose NFL game this week has already started (DEF ids are
+// team abbrevs, so they match by id too). Loads the week's game times first if
+// we have none; a failure there just means nothing is frozen.
+async function kickedOffPlayerIds(season: number, week: number): Promise<Set<string>> {
+  let lines = await prisma.gameLine.findMany({ where: { season, week }, select: { team: true, commenceTime: true } });
+  if (lines.length === 0) {
+    await refreshGameLines(season, week).catch(() => undefined);
+    lines = await prisma.gameLine.findMany({ where: { season, week }, select: { team: true, commenceTime: true } });
+  }
+  const teams = kickedOffTeams(lines);
+  if (teams.size === 0) return new Set();
+  const players = await prisma.player.findMany({ where: { nflTeam: { in: [...teams] } }, select: { sleeperId: true } });
+  return new Set([...players.map((p) => p.sleeperId), ...teams]);
+}
+
 export async function refreshProjections(
   season?: number,
   week?: number,
@@ -120,12 +139,13 @@ export async function refreshProjections(
   const w = week ?? (state!.week > 0 ? state!.week : 1);
 
   const f = await fetchAllSources(s, w, ppr);
-  const sleeperN = await replaceSource("sleeper", s, w, f.sleeper, f.validIds);
-  const espnN = await replaceSource("espn", s, w, f.espn, f.validIds);
+  const frozenIds = await kickedOffPlayerIds(s, w);
+  const sleeperN = await replaceSource("sleeper", s, w, f.sleeper, f.validIds, frozenIds);
+  const espnN = await replaceSource("espn", s, w, f.espn, f.validIds, frozenIds);
   // A scrape that failed or came back empty (site down, markup changed, week not
   // published yet) keeps the previous rows rather than wiping that source.
-  const cbsN = f.cbs.rows.length ? await replaceSource("cbs", s, w, f.cbs.rows, f.validIds) : 0;
-  const fftN = f.fftoday.rows.length ? await replaceSource("fftoday", s, w, f.fftoday.rows, f.validIds) : 0;
+  const cbsN = f.cbs.rows.length ? await replaceSource("cbs", s, w, f.cbs.rows, f.validIds, frozenIds) : 0;
+  const fftN = f.fftoday.rows.length ? await replaceSource("fftoday", s, w, f.fftoday.rows, f.validIds, frozenIds) : 0;
 
   return {
     season: s,
