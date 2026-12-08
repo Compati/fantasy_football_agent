@@ -49,6 +49,7 @@ has enough. The tools are thin read-only wrappers around feature functions that 
 | `get_trade_ideas` | `tradeIdeasForTeam` (fair + both lineups improve, near vs ROS) |
 | `evaluate_trade` | `evaluateTrade` (market-value verdict) |
 | `get_roster_outlook` | `rosterOutlook` (byes, thin positions) |
+| `get_handcuffs` | `findHandcuffs` (your lead RBs, the next healthy back on Sleeper's depth chart, and whether you can get him) |
 | `get_player_news` | `newsForPlayers` (YouTube, color only) |
 
 Why both: the pipeline is the cheap, predictable choice for a fixed job; the agent handles open-ended

@@ -126,6 +126,7 @@ model Player {
   position     String
   nflTeam      String?
   injuryStatus String? // "Questionable" | "Doubtful" | "Out" | "IR" | "PUP" | ...
+  depthOrder   Int? // Sleeper depth-chart order within team+position (1 = starter)
   updatedAt    DateTime @updatedAt
 
   projections Projection[]

@@ -1,23 +1,25 @@
 # Dev log
 
 
-## RESUME HERE (2026-12-01)
+## RESUME HERE (2026-12-07)
 
-State: origin/main **531fa6b** (all pushed). 119 tests, tsc + lint clean. Eval set (9 cases, guillotine-survival skipped
-- Alex is out of that league) = **36/45 (80%)**; baseline was 35/45. Untracked on purpose: docs/demo-backup.txt, docs/talking-points.md.
+State: bracket fix + handcuff tool committed and pushed (below). 125 tests, tsc + lint clean. Last full eval
+(12-01, before these changes) 36/45. Untracked on purpose: docs/demo-backup.txt, docs/talking-points.md.
 
 Next session, in order:
-1. **Eval fixes** (run with `PLAN_WEEK=<next wk> npx tsx scripts/agent-eval.ts --runs 5 <case ids>`; refresh first with `npx tsx scripts/phase2-check.ts` under the same PLAN_WEEK):
-   - `faab-bid` 2-3/5 and `cross-league` 3/5: judge "grounded" fails. Read the failing answers in evals/results/*.json (find the grounded evidence strings) and apply the drop-candidate recipe: have the TOOL compute the number/count/rank the model keeps misquoting, then shorten the answer and ban comparatives.
-   - `partial-league-name` fell 5/5 -> 3/5 after the drop fix (judge grounded x2): noise or regression? Re-run it alone 2x before touching anything.
-   - Then re-run the full set; aim for every case >= 4/5.
-2. **Handcuff awareness** (Alex's idea): drops/pickups can be driven by a specific need such as an RB handcuff for a starter, or upside over projection. Today it is prompt wording only; no data flags a handcuff. Needs a depth-chart/handcuff source (or a hand-built map from Sleeper depth_chart fields) before the agent can propose it from real data.
-3. **Known quirk:** once every game of a week has kicked off, `ensureProjectionsFresh` re-scrapes on every call (frozen rows stop bumping updatedAt). Fix by treating a fully-kicked-off week as fresh. Also a week first loaded AFTER kickoff stays empty by design, so on Mon/Tue use PLAN_WEEK for the next week.
-4. **Wk15 (playoffs start):** check the `winners_bracket` path of `get_playoff_picture` against real Sleeper data (only fixture-tested).
-5. **Backtest Vegas test:** re-run `npx tsx scripts/backtest.ts vegas` after a few more weeks of clean (now frozen) pre-game snapshots (collecting since wk13).
-6. Bigger: deploy to Vercel + Neon; game-day ntfy injury alerts; scheduled autonomous mode; recommendation scoring.
+1. Wk15: check `get_playoff_picture` live in the bracket (both H2H leagues; Alex was seed 8 of 6 spots on 12-07, so may be out).
+2. Eval fixes: `faab-bid`, `cross-league`, `partial-league-name` grounding fails; then re-run the full set (no handcuff eval case yet).
+3. Treat a fully-kicked-off week as fresh in `ensureProjectionsFresh` (re-scrapes on every call).
+4. Vegas backtest after more frozen snapshots (wk13, wk14 captured).
+5. Bigger: deploy to Vercel + Neon; ntfy injury alerts; scheduled mode; recommendation scoring. Handcuffs are agent-only (no UI/advisor).
 
-Gotchas: .env key must be on an account with credits (a 401 or "credit balance too low" kills evals). Line endings are mixed per file; use node edits that detect CRLF. No Python on this machine.
+Gotchas: .env key needs credits. Line endings are mixed per file. No Python. On Mon/Tue use PLAN_WEEK=<next week>.
+
+## 2026-12-07 — bracket bug, handcuffs, wk14 snapshot
+
+- **Bug found on real 2025 brackets:** Sleeper tags the championship game `p: 1`; we dropped every `p` game as placement, so both finalists read "champion" and a team in the final had no opponent. Fixed + tests (tests/bracket-real.test.ts).
+- **Handcuffs:** `Player.depthOrder` (Sleeper `depth_chart_order`, migration player_depth_order), `lib/features/handcuff.ts`, agent tool `get_handcuffs`. Only backs listed 1st get one; backup = next healthy. Depth order is not workload.
+- Wk14 snapshot taken Mon 12-07 (15 games, 14 with lines; FFToday not published yet).
 
 ## 2026-11-30/12-01 — eval baseline + drop-candidate fix
 

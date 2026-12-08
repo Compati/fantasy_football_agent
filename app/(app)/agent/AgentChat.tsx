@@ -41,6 +41,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_trade_ideas: "Searching trade ideas",
   evaluate_trade: "Scoring trade",
   get_roster_outlook: "Checking byes & depth",
+  get_handcuffs: "Checking RB handcuffs",
   get_player_news: "Reading news",
 };
 

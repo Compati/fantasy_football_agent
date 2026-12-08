@@ -159,9 +159,10 @@ export interface BracketStatus {
   opponentRosterId: string | null; // this round's opponent, if known
 }
 
-// Where is `myRosterId` in the winners bracket? Placement games (`p`) are ignored.
+// Where is `myRosterId` in the winners bracket? Sleeper tags the championship game
+// `p: 1`; only the other placement games (3rd, 5th place) are ignored.
 export function bracketStatus(bracket: SleeperBracketGame[], myRosterId: string): BracketStatus {
-  const games = bracket.filter((g) => g.p == null);
+  const games = bracket.filter((g) => g.p == null || g.p === 1);
   const rounds = games.reduce((m, g) => Math.max(m, g.r), 0);
   const me = Number(myRosterId);
   const mine = games.filter((g) => g.t1 === me || g.t2 === me).sort((a, b) => a.r - b.r);

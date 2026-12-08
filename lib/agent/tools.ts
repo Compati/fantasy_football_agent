@@ -11,7 +11,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/db";
 import { getNflState } from "@/lib/sleeper";
 import { refreshSleeperLeagueIfStale } from "@/lib/ingest/sleeper";
-import { normalizeName } from "@/lib/players";
+import { normalizeName, ensureCatalogFresh } from "@/lib/players";
+import { findHandcuffs } from "@/lib/features/handcuff";
 import { blendProjections } from "@/lib/projections/consensus";
 import { injuryAdjustedProj } from "@/lib/features/injury";
 import { startSitForTeam, type LineupPlayer } from "@/lib/features/startsit";
@@ -561,6 +562,54 @@ export const TOOLS: AgentTool[] = [
   },
   {
     definition: {
+      name: "get_handcuffs",
+      description:
+        "RB handcuffs for one league: for each running back you roster who is first on his NFL team's depth chart, the next healthy back behind him, whether that backup is already yours, rostered by another team, or available, plus his projection this week, market value and playoff points per week. Depth-chart order is not workload. Use for handcuff / insurance questions, and when deciding whether a bench spot or drop should go to insurance; for a FAAB bid on an available one, call lookup_player with the league.",
+      input_schema: { type: "object", properties: { league: LEAGUE_PARAM }, required: ["league"] },
+    },
+    run: async (input, ctx) => {
+      const team = await resolveTeam(ctx.userId, input.league);
+      await ensureCatalogFresh();
+      const week = await currentWeek();
+      await ensureProjectionsFresh(team.league.season, week);
+      const teams = await prisma.team.findMany({ where: { leagueId: team.leagueId }, include: { roster: true } });
+      const owner = new Map<string, string>();
+      for (const t of teams) for (const r of t.roster) if (r.sleeperId) owner.set(r.sleeperId, t.id === team.id ? "mine" : t.name);
+      const rbs = await prisma.player.findMany({ where: { position: "RB", nflTeam: { not: null } } });
+      const pairs = findHandcuffs(rbs.filter((p) => owner.get(p.sleeperId) === "mine"), rbs);
+      const ids = pairs.flatMap((p) => (p.backup ? [p.backup.sleeperId] : []));
+      const [values, rows, wd] = await Promise.all([
+        leagueValues(team.league, ids),
+        prisma.projection.findMany({ where: { sleeperId: { in: ids }, season: team.league.season, week } }),
+        loadWindowData(team.league, week),
+      ]);
+      const consensus = blendProjections(rows as unknown as ProjectionRow[]);
+      return {
+        league: team.league.name,
+        week,
+        handcuffs: pairs.map(({ starter, backup }) => {
+          const base = { starter: starter.name, nflTeam: starter.nflTeam, ...(starter.injuryStatus ? { starterInjury: starter.injuryStatus } : {}) };
+          if (!backup) return { ...base, backup: null };
+          const proj = injuryAdjustedProj(consensus.get(backup.sleeperId)?.points ?? 0, backup.injuryStatus);
+          const who = owner.get(backup.sleeperId);
+          return {
+            ...base,
+            backup: {
+              name: backup.name,
+              depthOrder: backup.depthOrder,
+              ...(backup.injuryStatus ? { injury: backup.injuryStatus } : {}),
+              availability: who === "mine" ? "already on your roster" : who ? `rostered by ${who}` : "available",
+              proj: r1(proj),
+              marketValue: values.get(backup.sleeperId) ?? UNKNOWN_VALUE,
+              ...outlookFields(wd.outlookFor(backup.sleeperId, backup.nflTeam, proj)),
+            },
+          };
+        }),
+      };
+    },
+  },
+  {
+    definition: {
       name: "get_player_news",
       description:
         "Recent fantasy-analyst YouTube coverage mentioning the given players (titles + short summaries). Color only — use it to add context, never as the sole reason for a move.",
@@ -688,6 +737,8 @@ const SUMMARIZE: Record<string, (r: Json) => string> = {
   get_roster_outlook: (r) =>
     `${r.league}: next bye crunch ${r.nextByeCrunchWeek != null ? "week " + r.nextByeCrunchWeek : "none"} · ` +
     `thin at ${r.thinPositions.map((t: Json) => t.position).join("/") || "nothing"}`,
+  get_handcuffs: (r) =>
+    `${r.league}: ` + (r.handcuffs.map((h: Json) => `${h.starter} → ${h.backup ? `${h.backup.name} (${h.backup.availability})` : "no healthy backup"}`).join("; ") || "no lead backs rostered"),
   get_player_news: (r) =>
     r.items.length ? `${r.items.length} news items · latest: "${r.items[0].title}"` : "no recent news",
 };

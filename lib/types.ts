@@ -24,6 +24,7 @@ export interface CanonicalPlayer {
   position: Position;
   team: string | null; // NFL team abbrev, e.g. "SF"
   injuryStatus: string | null; // "Questionable" | "Doubtful" | "Out" | "IR" | ...
+  depthOrder?: number | null; // depth-chart order within team+position (1 = starter)
 }
 
 // One projection reading for a player in a given week from a given source.

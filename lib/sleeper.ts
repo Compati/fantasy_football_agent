@@ -191,6 +191,7 @@ interface SleeperCatalogEntry {
   espn_id?: number | string | null;
   yahoo_id?: number | string | null;
   injury_status?: string | null;
+  depth_chart_order?: number | null;
 }
 
 export async function getPlayersCatalog(): Promise<Record<string, SleeperCatalogEntry>> {
@@ -216,6 +217,7 @@ export function toCanonicalPlayers(
       position: p.position,
       team: p.team ?? null,
       injuryStatus: p.injury_status || null,
+      depthOrder: p.depth_chart_order ?? null,
     });
   }
   return out;

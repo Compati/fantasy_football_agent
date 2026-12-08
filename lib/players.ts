@@ -39,6 +39,7 @@ export async function syncPlayerCatalog(): Promise<{ total: number; created: num
         position: p.position,
         nflTeam: p.team,
         injuryStatus: p.injuryStatus,
+        depthOrder: p.depthOrder ?? null,
       })),
     });
   }
@@ -48,7 +49,7 @@ export async function syncPlayerCatalog(): Promise<{ total: number; created: num
     if (!existing.has(p.sleeperId)) continue;
     await prisma.player.update({
       where: { sleeperId: p.sleeperId },
-      data: { nflTeam: p.team, position: p.position, name: p.name, injuryStatus: p.injuryStatus },
+      data: { nflTeam: p.team, position: p.position, name: p.name, injuryStatus: p.injuryStatus, depthOrder: p.depthOrder ?? null },
     }).catch(() => {});
   }
 
