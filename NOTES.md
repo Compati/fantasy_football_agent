@@ -9,7 +9,7 @@ State: bracket fix + handcuff tool committed and pushed (below). 125 tests, tsc 
 Next session, in order:
 1. Wk15: check `get_playoff_picture` live in the bracket (both H2H leagues; Alex was seed 8 of 6 spots on 12-07, so may be out).
 2. Eval fixes: `faab-bid`, `cross-league`, `partial-league-name` grounding fails; then re-run the full set (no handcuff eval case yet).
-3. Treat a fully-kicked-off week as fresh in `ensureProjectionsFresh` (re-scrapes on every call).
+3. ~~Fully-kicked-off week re-scraped on every call~~ done 12-07: `ensureProjectionsFresh` skips the refresh once every game has started (stored rows are used; an empty week says it is too late).
 4. Vegas backtest after more frozen snapshots (wk13, wk14 captured).
 5. Bigger: deploy to Vercel + Neon; ntfy injury alerts; scheduled mode; recommendation scoring. Handcuffs are agent-only (no UI/advisor).
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kickedOffTeams, dropFrozen } from "../lib/ingest/freeze";
+import { kickedOffTeams, dropFrozen, allKickedOff } from "../lib/ingest/freeze";
 
 const now = Date.parse("2026-11-29T18:00:00Z");
 const rows = [
@@ -17,4 +17,10 @@ test("dropFrozen removes rows for kicked-off teams", () => {
   const frozen = kickedOffTeams(rows, now);
   const out = dropFrozen([{ team: "KC" }, { team: "SF" }, { team: null }], (r) => r.team, frozen);
   assert.deepEqual(out.map((r) => r.team), ["SF", null]);
+});
+
+test("allKickedOff needs every game started, and some game times", () => {
+  assert.equal(allKickedOff(rows, now), false);
+  assert.equal(allKickedOff(rows, Date.UTC(2100, 0, 1)), true);
+  assert.equal(allKickedOff([], now), false);
 });

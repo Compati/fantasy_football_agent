@@ -15,6 +15,12 @@ export function kickedOffTeams(rows: KickoffRow[], now: number = Date.now()): Se
   return out;
 }
 
+// True once every game we know about this week has started, so a refresh has
+// nothing left it is allowed to save. False when no game times are stored.
+export function allKickedOff(rows: KickoffRow[], now: number = Date.now()): boolean {
+  return rows.length > 0 && rows.every((r) => r.commenceTime.getTime() <= now);
+}
+
 // Split fresh rows into those safe to write and those that must be dropped
 // because the keyed team already kicked off.
 export function dropFrozen<T>(rows: T[], teamOf: (r: T) => string | null | undefined, frozen: Set<string>): T[] {

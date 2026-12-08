@@ -5,7 +5,7 @@
 // would want its own scoring dimension — noted for later.
 
 import { prisma } from "@/lib/db";
-import { kickedOffTeams } from "@/lib/ingest/freeze";
+import { kickedOffTeams, allKickedOff } from "@/lib/ingest/freeze";
 import { refreshGameLines } from "@/lib/ingest/opponent";
 import { getProjections, getNflState } from "@/lib/sleeper";
 import { getEspnProjections } from "@/lib/projections/espn";
@@ -179,12 +179,10 @@ export class ProjectionsUnavailableError extends Error {
     public season: number,
     public week: number,
     detail?: string,
+    advice = "Run the projections refresh (npx tsx scripts/phase2-check.ts) and try again; " +
+      "until then any projected points would be meaningless zeros.",
   ) {
-    super(
-      `Week ${week} projections are not loaded${detail ? ` (${detail})` : ""}. ` +
-        `Run the projections refresh (npx tsx scripts/phase2-check.ts) and try again; ` +
-        `until then any projected points would be meaningless zeros.`,
-    );
+    super(`Week ${week} projections are not loaded${detail ? ` (${detail})` : ""}. ${advice}`);
   }
 }
 
@@ -199,6 +197,8 @@ export interface FreshnessDeps {
   stats: (season: number, week: number) => Promise<{ rows: number; newest: Date | null }>;
   refresh: (season: number, week: number) => Promise<unknown>;
   now?: () => number;
+  // True when every game of the week has started (see allKickedOff).
+  weekStarted?: (season: number, week: number, now: number) => Promise<boolean>;
 }
 
 const defaultDeps: FreshnessDeps = {
@@ -210,6 +210,8 @@ const defaultDeps: FreshnessDeps = {
     return { rows, newest: newest?.updatedAt ?? null };
   },
   refresh: (season, week) => refreshProjections(season, week),
+  weekStarted: async (season, week, now) =>
+    allKickedOff(await prisma.gameLine.findMany({ where: { season, week }, select: { team: true, commenceTime: true } }), now),
 };
 
 const inFlight = new Map<string, Promise<void>>();
@@ -217,7 +219,8 @@ const lastFailure = new Map<string, number>();
 
 // Make sure (season, week) has usable projections. Parallel callers share one
 // refresh. A failed refresh is tolerated when older rows exist (stale data beats
-// none) and fatal when the week is empty.
+// none) and fatal when the week is empty. Once every game has kicked off the rows
+// are frozen, so there is nothing to scrape for.
 export function ensureProjectionsFresh(season: number, week: number, deps: FreshnessDeps = defaultDeps): Promise<void> {
   const key = `${season}|${week}`;
   const hit = inFlight.get(key);
@@ -227,6 +230,18 @@ export function ensureProjectionsFresh(season: number, week: number, deps: Fresh
     const { rows, newest } = await deps.stats(season, week);
     const status = projectionStatus(rows, newest, now());
     if (status === "ok") return;
+    const started = async () => (await deps.weekStarted?.(season, week, now())) ?? false;
+    const tooLate = () =>
+      new ProjectionsUnavailableError(
+        season,
+        week,
+        "every game has already kicked off",
+        "Pre-game projections can no longer be saved for this week; ask about the next week instead.",
+      );
+    if (await started()) {
+      if (status === "missing") throw tooLate();
+      return;
+    }
 
     const failedAt = lastFailure.get(key);
     const coolingDown = failedAt != null && now() - failedAt < RETRY_COOLDOWN_MS;
@@ -245,6 +260,8 @@ export function ensureProjectionsFresh(season: number, week: number, deps: Fresh
 
     const after = await deps.stats(season, week);
     if (projectionStatus(after.rows, after.newest, now()) === "missing") {
+      // The refresh itself may have loaded the game times for the first time.
+      if (await started()) throw tooLate();
       throw new ProjectionsUnavailableError(season, week, failure ?? "the refresh returned no rows");
     }
     // stale-but-present after a failed refresh: carry on with what we have.

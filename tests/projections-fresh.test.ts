@@ -80,3 +80,18 @@ test("parallel callers share one refresh", async () => {
   await Promise.all([1, 2, 3].map(() => ensureProjectionsFresh(2026, 107, f.deps)));
   assert.equal(f.refreshes(), 1);
 });
+
+test("week fully kicked off: stale rows are used without re-scraping", async () => {
+  const f = fake({ rows: 800, newest: old });
+  await ensureProjectionsFresh(2026, 108, { ...f.deps, weekStarted: async () => true });
+  assert.equal(f.refreshes(), 0);
+});
+
+test("week fully kicked off and empty: says so, without re-scraping", async () => {
+  const f = fake({ rows: 0, newest: null });
+  await assert.rejects(
+    ensureProjectionsFresh(2026, 109, { ...f.deps, weekStarted: async () => true }),
+    /every game has already kicked off/,
+  );
+  assert.equal(f.refreshes(), 0);
+});
