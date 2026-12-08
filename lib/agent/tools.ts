@@ -362,9 +362,12 @@ export const TOOLS: AgentTool[] = [
       const team = await resolveTeam(ctx.userId, input.league);
       const p = await getPlayoffPicture(team.id);
       if (!p.applicable) return { league: team.league.name, applicable: false, reason: p.reason };
+      const pct = (v: number | null) => (v == null ? null : `${(v * 100).toFixed(1)}%`);
       return {
         league: team.league.name,
         ...p,
+        // Ready to quote: converting the 0..1 fields by hand has produced wrong figures.
+        percents: { makePlayoffsNow: pct(p.makePlayoffsProb), ifWinThisWeek: pct(p.ifWinThisWeek), ifLoseThisWeek: pct(p.ifLoseThisWeek) },
         // Top of the table only: the cut line and the teams around it.
         standings: p.standings.filter((s) => s.seed <= p.playoffTeams + 2 || s.isMine),
       };

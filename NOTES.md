@@ -1,19 +1,34 @@
 # Dev log
 
 
-## RESUME HERE (2026-12-07)
+## RESUME HERE (2026-12-07, end of day)
 
-State: bracket fix + handcuff tool committed and pushed (below). 125 tests, tsc + lint clean. Last full eval
-(12-01, before these changes) 36/45. Untracked on purpose: docs/demo-backup.txt, docs/talking-points.md.
+State: all committed and pushed. 128 tests, tsc + lint clean. The latest agent change (playoff `percents`) and the
+new `handcuff` eval case are **not verified against the model**: Anthropic credit ran out. "Ask the agent" and
+evals will not work until credit is added. Untracked on purpose: docs/demo-backup.txt, docs/talking-points.md.
 
-Next session, in order:
-1. Wk15: check `get_playoff_picture` live in the bracket (both H2H leagues; Alex was seed 8 of 6 spots on 12-07, so may be out).
-2. Eval fixes: `faab-bid`, `cross-league`, `partial-league-name` grounding fails; then re-run the full set (no handcuff eval case yet).
-3. ~~Fully-kicked-off week re-scraped on every call~~ done 12-07: `ensureProjectionsFresh` skips the refresh once every game has started (stored rows are used; an empty week says it is too late).
-4. Vegas backtest after more frozen snapshots (wk13, wk14 captured).
-5. Bigger: deploy to Vercel + Neon; ntfy injury alerts; scheduled mode; recommendation scoring. Handcuffs are agent-only (no UI/advisor).
+Next steps, in order:
+1. Add API credit, then run (PLAN_WEEK = next week if Mon/Tue), all cases but guillotine-survival (Alex is out):
+   `PLAN_WEEK=14 npx tsx scripts/agent-eval.ts cross-league partial-league-name bad-league faab-bid drop-candidate handcuff trade-eval unknown-player advise-only playoff-odds --runs 5`
+   Last full set (12-01): 36/45. advise-only was 4/5 then.
+2. Wk15: check `get_playoff_picture` live in the bracket (Alex was seed 8 of 6 spots in both H2H leagues; may be out).
+3. Vegas backtest once there are more frozen snapshots (wk13, wk14 captured; keep capturing weekly before Thursday).
 
-Gotchas: .env key needs credits. Line endings are mixed per file. No Python. On Mon/Tue use PLAN_WEEK=<next week>.
+Possible improvements:
+- Deploy to Vercel + Neon (phone access; needs account setup by Alex).
+- ntfy injury alerts (easier after deploy); scheduled mode; recommendation scoring.
+- Show handcuffs on the league page / advisor (agent-only today).
+
+Gotchas: line endings are mixed per file. No Python.
+
+## 2026-12-07 (later) — refresh loop fix, eval follow-up
+
+- `ensureProjectionsFresh` no longer re-scrapes a week whose games have all kicked off (f2649bb).
+- Eval x5 on wk14: partial-league-name 5/5, faab-bid 5/5, cross-league 4/5. The failure misquoted a playoff %
+  (said 1.9%, tool had 0.196), so get_playoff_picture now returns ready-made `percents` strings and the prompt
+  says to copy them. Tool output checked directly; agent behavior not re-tested.
+- Added `handcuff` eval case. Fixed the eval runner silently dropping the first case id when --model was absent.
+- The full run after these changes was 0/50 only because of "credit balance too low" - ignore it.
 
 ## 2026-12-07 — bracket bug, handcuffs, wk14 snapshot
 

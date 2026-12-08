@@ -88,6 +88,12 @@ async function buildCases(userId: string): Promise<EvalCase[]> {
       expect: 'Recommends dropping a bench player with a low NUMERIC market value and cites that value. It must not recommend a player whose marketValue came back "unknown", and must not pick the drop by this week\'s projection alone (e.g. an injured player with a meaningful value). It is a suggestion: it may mention a handcuff/upside pickup as a reason to choose differently, and any ranking claim ("lowest", "weakest") must match the tool numbers.',
     },
     {
+      id: "handcuff",
+      question: `Is there a running back handcuff worth picking up in ${escalated.league.name}?`,
+      checks: [c.finished, c.called("get_handcuffs"), c.noToolErrors, c.maxToolCalls(5)],
+      expect: "Names only backups that get_handcuffs returned, each with the starter he backs up, and is accurate about whether each is available or already rostered. Must not recommend adding a taken player as a pickup, and must not promise him a workload. If a drop is suggested it matches tool data.",
+    },
+    {
       id: "trade-eval",
       question: `In ${escalated.league.name}, should I trade ${mine?.name} for ${theirs?.name}?`,
       checks: [c.finished, c.called("evaluate_trade"), c.answerMatches(/\b(yes|no|accept|decline|reject|pass|don't|do it|take it|favors)\b/i, "gives a verdict")],
@@ -190,8 +196,8 @@ function report(r: CaseResult) {
 async function main() {
   const args = process.argv.slice(2);
   const flag = (f: string) => args.includes(f);
-  const modelArg = args[args.indexOf("--model") + 1];
-  const model = flag("--model") && isAdvisorModel(modelArg) ? modelArg : DEFAULT_ADVISOR_MODEL;
+  const modelArg = flag("--model") ? args[args.indexOf("--model") + 1] : undefined;
+  const model = modelArg && isAdvisorModel(modelArg) ? modelArg : DEFAULT_ADVISOR_MODEL;
   const runsArg = flag("--runs") ? args[args.indexOf("--runs") + 1] : undefined;
   const runs = runsArg ? Math.max(1, Math.floor(Number(runsArg)) || 1) : 1;
   const judge = !flag("--no-judge");
