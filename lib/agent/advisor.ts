@@ -17,7 +17,7 @@ export const ADVISOR_MODELS = {
 } as const;
 
 // List price in USD per million tokens (input / output). Used only for the
-// terminal trace's cost line; ignores prompt-cache discounts (we don't cache).
+// terminal trace's cost line; the agent loop applies cache multipliers separately (see traceAgentDone).
 export const ADVISOR_PRICING: Record<keyof typeof ADVISOR_MODELS, { input: number; output: number }> = {
   "claude-sonnet-5": { input: 2, output: 10 },
   "claude-opus-5": { input: 5, output: 25 },

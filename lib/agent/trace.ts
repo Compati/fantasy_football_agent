@@ -124,15 +124,19 @@ export function traceAgentDone(
   output: number,
   ms: number,
   model: AdvisorModel,
+  cacheRead = 0,
+  cacheWrite = 0,
 ) {
   if (!traceEnabled()) return;
   const p = ADVISOR_PRICING[model];
-  const usd = (input * p.input + output * p.output) / 1_000_000;
+  // `input` includes cached tokens: reads bill at 0.1x, 5-minute cache writes at 1.25x.
+  const fresh = input - cacheRead - cacheWrite;
+  const usd = (fresh * p.input + cacheRead * p.input * 0.1 + cacheWrite * p.input * 1.25 + output * p.output) / 1_000_000;
   // Under a cent shows 4 decimals so a cheap run doesn't print as $0.00.
   const cost = usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2);
   log(
     `\n   ✅ answered after ${turns} turn(s), ${toolCalls} tool call(s) · ${(ms / 1000).toFixed(1)}s · ` +
-      `${input.toLocaleString()} in / ${output.toLocaleString()} out tokens · ~$${cost}`,
+      `${input.toLocaleString()} in / ${output.toLocaleString()} out tokens${cacheRead ? ` (${cacheRead.toLocaleString()} cached)` : ""} · ~$${cost}`,
   );
   for (const line of answer.split("\n")) log("   │ " + line);
   log(RULE + "\n");

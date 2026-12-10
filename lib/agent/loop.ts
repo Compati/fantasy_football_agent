@@ -59,6 +59,17 @@ Rules for the answer:
 - You only advise — you can't make moves. Tell the manager what to do. If they ask you to make a move for them (set a lineup, put in a claim, send a trade), say first, in plain words, that you can't do that and they'll need to do it in the app themselves; then give the recommendation.
 - Be concise: lead with the answer, then the key numbers behind it. Use short bullets when covering multiple leagues or moves.`;
 
+// Copy of the conversation with a cache breakpoint on its last block (the stored
+// history stays untouched, so breakpoints don't pile up past the API's limit of 4).
+function withCacheBreakpoint(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const last = messages[messages.length - 1];
+  const blocks: Anthropic.ContentBlockParam[] =
+    typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
+  if (!blocks.length) return messages;
+  blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: "ephemeral" } } as Anthropic.ContentBlockParam;
+  return [...messages.slice(0, -1), { ...last, content: blocks }];
+}
+
 function thinkingFor(model: AdvisorModel): { type: "adaptive" } | undefined {
   return model === "claude-haiku-4-5" ? undefined : { type: "adaptive" };
 }
@@ -78,6 +89,8 @@ export async function runAgent(
   let toolCalls = 0;
   let inputTokens = 0;
   let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
 
   const messages: Anthropic.MessageParam[] = [
     ...history.map((t) => ({ role: t.role, content: t.text })),
@@ -90,11 +103,20 @@ export async function runAgent(
       model,
       max_tokens: MAX_TOKENS,
       ...(thinking ? { thinking } : {}),
-      system: SYSTEM,
+      // Prompt caching: tools + system (~constant) are one cached prefix, and a
+      // moving breakpoint on the newest message caches the whole conversation so
+      // far — each turn re-reads the previous ones at ~10% of the input price
+      // instead of paying full price to resend them.
+      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       tools: TOOL_DEFINITIONS,
-      messages,
+      messages: withCacheBreakpoint(messages),
     });
-    inputTokens += response.usage.input_tokens;
+    // input_tokens excludes cached tokens; count all of them so the figure still
+    // means "prompt size", and track the cached share separately for pricing.
+    const u = response.usage;
+    cacheReadTokens += u.cache_read_input_tokens ?? 0;
+    cacheWriteTokens += u.cache_creation_input_tokens ?? 0;
+    inputTokens += u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
     outputTokens += response.usage.output_tokens;
 
     // Keep the assistant turn verbatim (thinking + tool_use blocks must be sent back as-is).
@@ -114,7 +136,7 @@ export async function runAgent(
         .trim();
       onEvent({ type: "answer", text: text || "(no answer)" });
       const ms = Date.now() - startedAt;
-      traceAgentDone(text, turn, toolCalls, inputTokens, outputTokens, ms, model);
+      traceAgentDone(text, turn, toolCalls, inputTokens, outputTokens, ms, model, cacheReadTokens, cacheWriteTokens);
       onEvent({ type: "done", turns: turn, toolCalls, inputTokens, outputTokens, ms });
       return;
     }
